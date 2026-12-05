@@ -111,7 +111,7 @@ details.cue[open] summary::before{content:"－ ";}
 details.cue p{margin:4px 0 6px;font-size:14px;max-width:62ch}
 
 .sets{border-top:1px solid var(--line);background:var(--surface-2)}
-.srow{display:grid;grid-template-columns:28px minmax(0,1.3fr) minmax(0,.9fr) minmax(0,1fr) 44px;gap:6px;align-items:center;padding:6px 10px 6px 12px}
+.srow{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.85fr) minmax(0,.85fr) minmax(0,.95fr) 44px;gap:6px;align-items:center;padding:6px 10px 6px 12px}
 .srow + .srow{border-top:1px solid var(--line)}
 .srow.hd{padding-block:5px;font-size:11px;color:var(--muted);letter-spacing:.06em;font-weight:600}
 .srow .n{font-family:var(--display);font-weight:700;font-size:17px;color:var(--muted);text-align:center}
@@ -437,6 +437,10 @@ main .wrap > *{min-width:0}
 .lt-legend{margin:-6px 2px 0;line-height:1.9}
 .lt-k{font-family:var(--display);font-size:14px;margin-right:2px}
 .lt-k.plan{color:var(--muted)} .lt-k.up{color:var(--good);font-weight:700} .lt-k.down{color:var(--warn);font-weight:700}
+.fld.sel::after{content:"";position:absolute;right:8px;top:50%;width:5px;height:5px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.fld.sel select{text-align:left;padding:0 18px 0 8px;font-family:var(--display);font-weight:600;font-size:19px!important}
+.addrow{display:block;width:calc(100% - 22px);margin:6px 11px 10px;height:38px;border:1.5px dashed var(--line);border-radius:9px;background:transparent;color:var(--muted);font-weight:600;font-size:14px}
+.addrow:active{background:var(--surface)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -640,7 +644,7 @@ function dayCounts(w, d){
     const p = rx(ex, w); if (p.cancelled) continue;
     const req = p.optFrom ?? p.rows; total += req;
     const arr = s?.sets?.[ex.id] || [];
-    done += Math.min(req, arr.filter(x => x.ok).length);
+    done += Math.min(req, doneSets(arr, p));
   }
   return {total, done, finished: !!s?.done};
 }
@@ -714,8 +718,35 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
 const RPES = ['5','5.5','6','6.5','7','7.5','8','8.5','9','9.5','10'];
 // a completed set keeps the prescribed values it was done with; remember which ones were filled in for the lifter
-function fillDefaults(r, p){
+// sets an entry stands for: entries made in the one-line layout carry `n`; older per-set rows count as 1
+const planSets = p => p.optFrom ?? p.rows;
+function setsIn(r, p, i){
+  if (r.n === undefined || r.n === null) return 1;
+  if (r.n === '') return i === 0 ? planSets(p) : 1;
+  return Math.max(1, +r.n || 1);
+}
+const doneSets = (arr, p) => (arr || []).reduce((a, r, i) => a + (r.ok ? setsIn(r, p, i) : 0), 0);
+// what a line shows before the lifter touches it: the prescription for the first line, the line above for later ones
+function entryDefaults(entries, i, p){
+  const rpe0 = firstNum(p.rpe), base = {w:p.w != null ? fmt(p.w) : '', r:p.reps != null ? String(p.reps) : '10', rpe:rpe0 != null ? fmt(Math.min(10, Math.round(rpe0 * 2) / 2)) : '8'};
+  if (i === 0) return base;
+  const up = entryDefaults(entries, i - 1, p), prev = entries[i - 1];
+  return {w:prev.w || up.w, r:prev.r || up.r, rpe:prev.rpe || up.rpe};
+}
+function weightOptions(ex, cur){
+  const out = []; for (let v = ex.bar ? 20 : 0; v <= 400; v += 2.5) out.push(fmt(v));
+  if (cur !== '' && !out.includes(cur)){ out.push(cur); out.sort((a, b) => a - b); }
+  return out;
+}
+// the stored line at i (the first line is created on first touch)
+function entryAt(s, exId, i){
+  const arr = s.sets[exId] = s.sets[exId] || [];
+  while (arr.length <= i) arr.push({w:'', r:'', n:arr.length ? '1' : '', rpe:'', ok:false});
+  return arr[i];
+}
+function fillDefaults(r, p, i = 0){
   const auto = [];
+  if (r.n === '' ){ r.n = String(i === 0 ? planSets(p) : 1); auto.push('n'); }
   if (!r.w && p.w != null){ r.w = fmt(p.w); auto.push('w'); }
   if (!r.r && p.reps != null){ r.r = String(p.reps); auto.push('r'); }
   const rpe = firstNum(p.rpe);
@@ -772,20 +803,22 @@ function renderLog(){
     h += `<div class="rx">${wShow}<span class="meta"><b>${p.setsText}</b> 組 × <b>${p.repsText}</b> 下</span><span class="meta">RPE <b>${p.rpe}</b></span><span class="chip">${PARTS[partOf(ex)]}</span><span class="chip ${tagOf(p.reps)}">${TAGS[tagOf(p.reps)]}</span>${p.note ? `<span class="note-pill">${esc(p.note)}</span>` : ''}${p.w != null && ex.wNote ? `<span class="small muted">${esc(ex.wNote)}</span>` : ''}</div>`;
     if (ex.bar) h += `<div class="plates" data-plates>${plates(p.w)}</div>`;
     h += `</div><details class="cue"><summary>技術要點</summary><p>${esc(ex.cue || '尚未填寫，可到「菜單」頁新增。')}</p></details>
-      <div class="sets"><div class="srow hd"><span style="text-align:center">組</span><span>重量</span><span>次數</span><span>RPE</span><span style="text-align:center">完成</span></div>`;
-    const arr = s?.sets?.[ex.id] || [];
-    for (let i = 0; i < p.rows; i++){
-      const r = arr[i] || {w:'',r:'',rpe:'',ok:false};
-      const opt = p.optFrom != null && i >= p.optFrom;
-      const id = `${ex.id}-${i}`;
-      h += `<div class="srow${r.ok?' done':''}${opt?' opt':''}" data-i="${i}">
-        <span class="n">${i+1}</span>
-        <span class="fld"><button type="button" class="wbtn" id="w-${id}" data-wpick aria-label="第 ${i+1} 組重量，點選用滾輪調整">${r.w ? esc(r.w) : `<span class="ph">${p.w ?? '—'}</span>`}</button></span>
-        <span class="fld"><button type="button" class="wbtn" id="r-${id}" data-rpick aria-label="第 ${i+1} 組次數，點選用滾輪調整">${esc(r.r || p.reps || '')}</button></span>
-        <label class="fld"><select id="p-${id}" data-f="rpe" class="${r.rpe?'':'empty'}" aria-label="第 ${i+1} 組 RPE"><option value="">${esc(p.rpe)}</option>${RPES.map(v => `<option${r.rpe===v?' selected':''}>${v}</option>`).join('')}</select></label>
-        <button type="button" class="chk" data-chk aria-pressed="${r.ok}" aria-label="完成第 ${i+1} 組">${CHECK}</button>
+      <div class="sets"><div class="srow hd"><span>重量 kg</span><span>次數</span><span>組數</span><span>RPE</span><span style="text-align:center">完成</span></div>`;
+    const stored = s?.sets?.[ex.id] || [];
+    const entries = stored.length ? stored : [{w:'', r:'', n:'', rpe:'', ok:false}];
+    entries.forEach((r, i) => {
+      const id = `${ex.id}-${i}`, dflt = entryDefaults(entries, i, p);
+      const wv = r.w || dflt.w, rv = r.r || dflt.r, nv = setsIn(r, p, i), pv = r.rpe || dflt.rpe;
+      const wOpts = weightOptions(ex, wv);
+      h += `<div class="srow${r.ok ? ' done' : ''}" data-i="${i}">
+        <label class="fld sel"><select id="w-${id}" data-f="w" class="${r.w ? '' : 'empty'}" aria-label="重量">${wOpts.map(v => `<option value="${v}"${v === wv ? ' selected' : ''}>${v}</option>`).join('')}${wv === '' ? '<option value="" selected>—</option>' : ''}</select></label>
+        <label class="fld sel"><select id="r-${id}" data-f="r" aria-label="次數">${range(1,30).map(v => `<option value="${v}"${String(v) === String(rv) ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="fld sel"><select id="n-${id}" data-f="n" aria-label="組數">${range(1,10).map(v => `<option value="${v}"${v === nv ? ' selected' : ''}>${v}</option>`).join('')}${i > 0 ? '<option value="del">刪除</option>' : ''}</select></label>
+        <label class="fld sel"><select id="p-${id}" data-f="rpe" class="${r.rpe ? '' : 'empty'}" aria-label="RPE">${RPES.map(v => `<option${v === pv ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <button type="button" class="chk" data-chk aria-pressed="${r.ok}" aria-label="完成這一行">${CHECK}</button>
       </div>`;
-    }
+    });
+    h += `<button type="button" class="addrow" data-addrow>＋ 新增一行（不同重量）</button>`;
     h += `</div></section>`;
   }
 
@@ -953,7 +986,7 @@ function renderProg(){
     const s = sessions[k];
     for (const id in (s.sets || {})){
       const ex = EXBY[id]; if (!ex) continue; const p = rx(ex, s.week);
-      for (const r of s.sets[id]) if (r.ok){ setsDone++; const w = firstNum(r.w) ?? p.w, reps = firstNum(r.r) ?? p.reps; if (w && reps) tonnage += w * reps; }
+      s.sets[id].forEach((r, i) => { if (!r.ok) return; const n = setsIn(r, p, i); setsDone += n; const w = firstNum(r.w) ?? p.w, reps = firstNum(r.r) ?? p.reps; if (w && reps) tonnage += w * reps * n; });
     }
   }
   let h = `<div class="dayhead"><span class="eyebrow">${TOTAL_WEEKS} 週週期進度</span><div class="titlerow"><h2>訓練進度</h2>
@@ -1274,7 +1307,7 @@ function volumeOf(week){
   for (const ex of EX){
     const p = rx(ex, week); if (p.cancelled) continue;
     const plan = p.optFrom ?? p.rows;
-    const done = Math.min(p.rows, (getSession(week, ex.day)?.sets?.[ex.id] || []).filter(r => r.ok).length);
+    const done = Math.min(p.rows, doneSets(getSession(week, ex.day)?.sets?.[ex.id], p));
     const cell = lifts[ex.cat] ? lifts[ex.cat][tagOf(p.reps)] : acc[partOf(ex)];
     cell[0] += done; cell[1] += plan;
   }
@@ -1291,7 +1324,7 @@ function volItems(week){
   const out = {};
   for (const ex of EX){
     const p = rx(ex, week); if (p.cancelled) continue;
-    const done = Math.min(p.rows, (getSession(week, ex.day)?.sets?.[ex.id] || []).filter(r => r.ok).length);
+    const done = Math.min(p.rows, doneSets(getSession(week, ex.day)?.sets?.[ex.id], p));
     out[ex.id] = {ex, p, x:[done, p.optFrom ?? p.rows]};
   }
   return out;
@@ -1404,12 +1437,14 @@ function sheetRows(){
     let any = false;
     for (const id in s.sets){
       const ex = EXBY[id], p = ex ? rx(ex, s.week) : {};
+      let setNo = 0;
       s.sets[id].forEach((r, i) => {
         if (!r.ok) return; any = true;
+        const n = ex ? setsIn(r, p, i) : 1;
         const w = firstNum(r.w) ?? p.w ?? '', reps = firstNum(r.r) ?? p.reps ?? '', rpe = firstNum(r.rpe);
         const est = w !== '' && reps !== '' ? Math.round(e1rm(w, reps, Math.min(10, rpe ?? firstNum(p.rpe) ?? 10)) * 10) / 10 : '';
-        sets.push([s.date || '', s.week, s.day, DAYS[s.day]?.title || '', ex ? ex.name : '（已刪除的動作）', ex ? CATS[ex.cat] : '', ex ? PARTS[partOf(ex)] : '',
-          TAGS[tagOf(reps === '' ? null : reps)], i + 1, w, reps, rpe ?? '', p.w ?? '', p.reps ?? '', p.rpe ? +p.rpe : '', est]);
+        for (let k = 0; k < n; k++) sets.push([s.date || '', s.week, s.day, DAYS[s.day]?.title || '', ex ? ex.name : '（已刪除的動作）', ex ? CATS[ex.cat] : '', ex ? PARTS[partOf(ex)] : '',
+          TAGS[tagOf(reps === '' ? null : reps)], ++setNo, w, reps, rpe ?? '', p.w ?? '', p.reps ?? '', p.rpe ? +p.rpe : '', est]);
       });
     }
     if (any || s.done){ const c = dayCounts(s.week, s.day);
@@ -1747,25 +1782,36 @@ view.addEventListener('click', e => {
   if (wp){ openPicker(wp.closest('.ex').dataset.ex, +wp.closest('.srow').dataset.i, 'w'); return; }
   const rp = e.target.closest('[data-rpick]');
   if (rp){ openPicker(rp.closest('.ex').dataset.ex, +rp.closest('.srow').dataset.i, 'r'); return; }
+  const add = e.target.closest('[data-addrow]');
+  if (add){
+    const ex = EXBY[add.closest('.ex').dataset.ex], p = rx(ex, ui.week), s = ensureSession(ui.week, ui.day);
+    const arr = s.sets[ex.id] = s.sets[ex.id] && s.sets[ex.id].length ? s.sets[ex.id] : [{w:'', r:'', n:'', rpe:'', ok:false}];
+    const i = arr.length, d = entryDefaults(arr, i, p);
+    arr.push({w:d.w, r:d.r, n:'1', rpe:d.rpe, ok:false});
+    touch(key(ui.week, ui.day)); render(); return;
+  }
   const chk = e.target.closest('[data-chk]');
   if (chk){
     const row = chk.closest('.srow'), exEl = chk.closest('.ex'), ex = EXBY[exEl.dataset.ex], i = +row.dataset.i;
-    const s = ensureSession(ui.week, ui.day), r = setRow(s, ex.id, i);
+    const s = ensureSession(ui.week, ui.day), r = entryAt(s, ex.id, i);
     r.ok = !r.ok;
     if (!r.ok && r.auto){ for (const f of r.auto) r[f] = ''; delete r.auto; }   // undo: back to the grey defaults
     if (r.ok){
       const p = rx(ex, ui.week);
-      fillDefaults(r, p);
+      const arr = s.sets[ex.id];
+      const d = entryDefaults(arr, i, p);
+      for (const f of ['w', 'r', 'rpe']) if (!r[f] && d[f] !== ''){ r[f] = d[f]; r.auto = [...new Set([...(r.auto || []), f])]; }
+      fillDefaults(r, p, i);
       if (!s.date) s.date = todayISO();
-      const last = i === p.rows - 1;
-      startTimer(ex.rest, last ? `${ex.name} 完成 · 換下一個動作` : `${ex.name} 第 ${i+2} 組 · 休息 ${Math.round(ex.rest/60*2)/2} 分鐘`);
+      const left = planSets(p) - doneSets(arr, p);
+      startTimer(ex.rest, left > 0 ? `${ex.name} · 還有 ${left} 組 · 休息 ${Math.round(ex.rest/60*2)/2} 分鐘` : `${ex.name} 完成 · 換下一個動作`);
     }
     touch(key(ui.week, ui.day)); render(); return;
   }
   if (e.target.id === 'finish'){
     const s = ensureSession(ui.week, ui.day);
     s.done = !s.done; if (s.done && !s.date) s.date = todayISO();
-    if (s.done) for (const ex of exercisesFor(ui.day)){ const p = rx(ex, ui.week); if (!p.cancelled) (s.sets[ex.id] || []).forEach(r => { if (r.ok) fillDefaults(r, p); }); }
+    if (s.done) for (const ex of exercisesFor(ui.day)){ const p = rx(ex, ui.week); if (!p.cancelled) (s.sets[ex.id] || []).forEach((r, i) => { if (r.ok) fillDefaults(r, p, i); }); }
     if (s.done){ clearInterval(tTick); tEl.hidden = true; }
     touch(key(ui.week, ui.day)); render();
     if (s.done) syncSheet(true);
@@ -1776,8 +1822,10 @@ view.addEventListener('input', e => {
   const f = e.target.dataset.f;
   if (f){
     const row = e.target.closest('.srow'), exEl = e.target.closest('.ex'), i = +row.dataset.i;
-    const s = ensureSession(ui.week, ui.day), r = setRow(s, exEl.dataset.ex, i);
+    const s = ensureSession(ui.week, ui.day), r = entryAt(s, exEl.dataset.ex, i);
+    if (f === 'n' && e.target.value === 'del'){ s.sets[exEl.dataset.ex].splice(i, 1); touch(key(ui.week, ui.day)); render(); return; }
     r[f] = e.target.value.trim(); if (r.auto) r.auto = r.auto.filter(x => x !== f);
+    if (f === 'w') e.target.classList.remove('empty');
     if (f === 'rpe') e.target.classList.toggle('empty', !r.rpe);
     if (f === 'w'){
       const pl = exEl.querySelector('[data-plates]');
@@ -1824,7 +1872,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v13';
+const BUILD = 'v14';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
