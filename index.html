@@ -810,7 +810,6 @@ function renderLog(){
     }
     const wShow = p.w == null ? `<span class="big" style="font-size:20px">${esc(p.wText)}</span>` : `<span class="big">${fmt(p.w)}<small>kg</small></span>`;
     h += `<div class="rx">${wShow}<span class="meta"><b>${p.setsText}</b> 組 × <b>${p.repsText}</b> 下</span><span class="meta">RPE <b>${p.rpe}</b></span><span class="chip">${PARTS[partOf(ex)]}</span><span class="chip ${tagOf(p.reps)}">${TAGS[tagOf(p.reps)]}</span>${p.note ? `<span class="note-pill">${esc(p.note)}</span>` : ''}${p.w != null && ex.wNote ? `<span class="small muted">${esc(ex.wNote)}</span>` : ''}</div>`;
-    if (ex.bar) h += `<div class="plates" data-plates>${plates(p.w)}</div>`;
     h += `</div><details class="cue"><summary>技術要點</summary><p>${esc(ex.cue || '尚未填寫，可到「菜單」頁新增。')}</p></details>
       <div class="sets"><div class="srow hd"><span>重量 kg</span><span>次數</span><span>組數</span><span>RPE</span><span style="text-align:center">組數 ±</span></div>`;
     const stored = s?.sets?.[ex.id] || [];
@@ -1908,7 +1907,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v15';
+const BUILD = 'v16';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
