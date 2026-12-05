@@ -459,6 +459,7 @@ details.cue + details.cue{padding-top:0}
 .vi{display:grid;gap:1px;line-height:1.15;padding:5px 6px;border-radius:8px;background:color-mix(in srgb,var(--c) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 40%,transparent)}
 .vi .vn{font-size:10.5px;color:var(--muted);font-weight:600;overflow-wrap:anywhere;}
 .vi b.num{white-space:nowrap;letter-spacing:-.01em}
+.vvals{line-height:1.15}
 .vi b.num{font-size:16px;color:var(--ink)}
 .vi small{font-size:10px;color:var(--muted);font-weight:600}
 .vi.full b.num,.vi.full small{color:var(--good)}
@@ -1423,7 +1424,7 @@ function renderVolCard(o){
         const x = g.items.reduce((a, it) => sum2(a, it.x), [0, 0]);
         const st = o.withDone ? (x[0] >= x[1] ? ' full' : x[0] ? ' part' : '') : '';
         const name = g.items.length > 1 ? g.base : g.items[0].ex.name;
-        return `<span class="vi${st}"><span class="vn">${esc(name)}</span>${g.items.map(it => `<b class="num">${it.p.repsText}×${it.p.setsText}</b>`).join('')}${o.withDone ? `<small>${x[0]}/${x[1]} 組</small>` : ''}</span>`;
+        return `<span class="vi${st}"><span class="vn">${esc(name)}</span><span class="vvals">${g.items.map(it => `<b class="num">${it.p.repsText}×${it.p.setsText}</b>`).join('<b class="num">,</b> ')}</span>${o.withDone ? `<small>${x[0]}/${x[1]} 組</small>` : ''}</span>`;
       }).join('')}</span>`;
     };
     const cellHTML = (d, match, color) => {
@@ -1963,7 +1964,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v23';
+const BUILD = 'v24';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
