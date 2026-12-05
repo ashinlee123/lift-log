@@ -449,6 +449,10 @@ main .wrap > *{min-width:0}
 .stp button{height:40px;border-radius:8px;border:1.5px solid var(--line);background:var(--surface);font-size:20px;font-weight:700;line-height:1;padding:0}
 .stp button[data-step="1"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .stp button[disabled]{opacity:.35}
+.lastlist{list-style:none;margin:2px 0 8px;padding:0;display:grid;gap:2px;font-size:14px}
+.lastlist li{display:flex;align-items:baseline;gap:6px}
+.lastlist b{font-size:17px}
+details.cue + details.cue{padding-top:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -747,6 +751,29 @@ function weightOptions(ex, cur){
   return out;
 }
 // the stored line at i (the first line is created on first touch)
+// which fold-outs (技術要點 / 上次訓練) are open, kept across re-renders
+const openFolds = new Set();
+document.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.fold) d.open ? openFolds.add(d.dataset.fold) : openFolds.delete(d.dataset.fold); }, true);
+// the latest other session where this exercise was completed: each line as weight × reps × sets
+function lastTimeHTML(ex){
+  const cur = key(ui.week, ui.day);
+  let best = null;
+  for (const k in sessions){
+    if (k === cur) continue;
+    const s = sessions[k], arr = s?.sets?.[ex.id];
+    if (!arr || !arr.some(r => r.ok)) continue;
+    const rank = [s.date || '', s.week || 0, s.day || 0];
+    if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && (rank[1] * 10 + rank[2]) > (best.rank[1] * 10 + best.rank[2]))) best = {s, arr, rank};
+  }
+  if (!best) return `<p class="muted">還沒有這個動作的紀錄。</p>`;
+  const p = rx(ex, best.s.week), when = `${best.s.date ? best.s.date.slice(5).replace('-', '/') + ' · ' : ''}W${best.s.week} D${best.s.day}`;
+  const lines = best.arr.map((r, i) => {
+    if (!r.ok) return '';
+    const w = firstNum(r.w) ?? p.w, reps = firstNum(r.r) ?? p.reps, n = setsIn(r, p, i), rpe = firstNum(r.rpe);
+    return `<li><b class="num">${w != null ? fmt(w) + ' kg' : '—'}</b><span>× ${reps ?? '—'} 下 × ${n} 組</span>${rpe != null ? `<span class="muted">@${fmt(rpe)}</span>` : ''}</li>`;
+  }).join('');
+  return `<p class="muted small" style="margin:4px 0 2px">${when}</p><ul class="lastlist">${lines}</ul>`;
+}
 function entryAt(s, exId, i){
   const arr = s.sets[exId] = s.sets[exId] || [];
   while (arr.length <= i) arr.push({w:'', r:'', n:arr.length ? '1' : '', rpe:'', ok:false});
@@ -810,7 +837,8 @@ function renderLog(){
     }
     const wShow = p.w == null ? `<span class="big" style="font-size:20px">${esc(p.wText)}</span>` : `<span class="big">${fmt(p.w)}<small>kg</small></span>`;
     h += `<div class="rx">${wShow}<span class="meta"><b>${p.setsText}</b> 組 × <b>${p.repsText}</b> 下</span><span class="meta">RPE <b>${p.rpe}</b></span><span class="chip">${PARTS[partOf(ex)]}</span><span class="chip ${tagOf(p.reps)}">${TAGS[tagOf(p.reps)]}</span>${p.note ? `<span class="note-pill">${esc(p.note)}</span>` : ''}${p.w != null && ex.wNote ? `<span class="small muted">${esc(ex.wNote)}</span>` : ''}</div>`;
-    h += `</div><details class="cue"><summary>技術要點</summary><p>${esc(ex.cue || '尚未填寫，可到「菜單」頁新增。')}</p></details>
+    h += `</div><details class="cue" data-fold="${ex.id}:cue"${openFolds.has(ex.id + ':cue') ? ' open' : ''}><summary>技術要點</summary><p>${esc(ex.cue || '尚未填寫，可到「菜單」頁新增。')}</p></details>
+      <details class="cue" data-fold="${ex.id}:last"${openFolds.has(ex.id + ':last') ? ' open' : ''}><summary>上次訓練</summary>${lastTimeHTML(ex)}</details>
       <div class="sets"><div class="srow hd"><span>重量 kg</span><span>次數</span><span>組數</span><span>RPE</span><span style="text-align:center">組數 ±</span></div>`;
     const stored = s?.sets?.[ex.id] || [];
     const entries = stored.length ? stored : [{w:'', r:'', n:'', rpe:'', ok:false}];
@@ -1907,7 +1935,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v16';
+const BUILD = 'v17';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
