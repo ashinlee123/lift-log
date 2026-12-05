@@ -455,9 +455,8 @@ main .wrap > *{min-width:0}
 details.cue + details.cue{padding-top:0}
 .vgrid{align-items:start}
 .vgrid .rl,.vgrid .h{align-self:center}
-.vc.vlist{height:auto;min-height:44px;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;padding:5px;background:color-mix(in srgb,var(--c) 10%,var(--surface));border-color:color-mix(in srgb,var(--c) 40%,transparent)}
-.vi{display:grid;gap:0;line-height:1.15}
-.vi + .vi{border-top:1px dashed color-mix(in srgb,var(--c) 40%,transparent);padding-top:4px}
+.vc.vlist{height:auto;min-height:0;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;padding:0;background:transparent;border:0}
+.vi{display:grid;gap:0;line-height:1.15;padding:5px;border-radius:8px;background:color-mix(in srgb,var(--c) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 40%,transparent)}
 .vi .vn{font-size:10.5px;color:var(--muted);font-weight:600;overflow-wrap:anywhere}
 .vi b.num{font-size:16px;color:var(--ink)}
 .vi small{font-size:10px;color:var(--muted);font-weight:600}
@@ -1954,7 +1953,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v20';
+const BUILD = 'v21';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
