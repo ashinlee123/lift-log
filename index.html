@@ -1444,9 +1444,8 @@ function renderVolume(week, withDone){
 }
 // menu: weekly volume of the cycle (accumulation week, deload week underneath)
 function renderVolumeOverview(){
-  const C = prog.cycle, dl = C.deload ? C.accum + 1 : null;
-  return renderVolCard({ctx:'menu', week:1, dlWeek:dl, withDone:false, title:'每週容量總覽',
-    hint:`累積週每週的計畫組數${dl ? '，小字為減量週' : ''}（選做組不計）。1-4 下為大重量，5 下以上為肌肉量。`});
+  return renderVolCard({ctx:'menu', week:1, dlWeek:null, withDone:false, title:'每週容量總覽',
+    hint:'累積週每週的計畫組數（選做組不計）。1-4 下為大重量，5 下以上為肌肉量。'});
 }
 
 /* ---------- Google Sheet sync (Apps Script web app; works offline-first) ---------- */
@@ -1955,7 +1954,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v18';
+const BUILD = 'v19';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
