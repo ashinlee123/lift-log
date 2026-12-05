@@ -453,6 +453,16 @@ main .wrap > *{min-width:0}
 .lastlist li{display:flex;align-items:baseline;gap:6px}
 .lastlist b{font-size:17px}
 details.cue + details.cue{padding-top:0}
+.vgrid{align-items:stretch}
+.vgrid .rl,.vgrid .h{align-self:center}
+.vc.vlist{height:auto;min-height:44px;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;padding:5px;background:color-mix(in srgb,var(--c) 10%,var(--surface));border-color:color-mix(in srgb,var(--c) 40%,transparent)}
+.vi{display:grid;gap:0;line-height:1.15}
+.vi + .vi{border-top:1px dashed color-mix(in srgb,var(--c) 40%,transparent);padding-top:4px}
+.vi .vn{font-size:10.5px;color:var(--muted);font-weight:600;overflow-wrap:anywhere}
+.vi b.num{font-size:16px;color:var(--ink)}
+.vi small{font-size:10px;color:var(--muted);font-weight:600}
+.vi.full b.num,.vi.full small{color:var(--good)}
+.vi.part b.num,.vi.part small{color:var(--warn)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -1397,6 +1407,16 @@ function renderVolCard(o){
     const rowsDef = [...Object.keys(LIFTS).map(l => ({key:l, label:LIFTS[l], color:`var(--${l})`, match:ex => ex.cat === l})),
       ...Object.keys(PARTS).map(k => ({key:k, label:PARTS[k], color:'var(--acc)', acc:true, match:ex => ex.cat === 'acc' && partOf(ex) === k}))];
     const sumFor = (items, d, match) => items ? Object.values(items).filter(it => it.ex.day === d && match(it.ex)).reduce((a, it) => sum2(a, it.x), [0,0]) : null;
+    // a cell lists each exercise of that row on that day: name + reps×sets (deload underneath)
+    const itemsHTML = (d, match, color) => {
+      const list = Object.values(ia).filter(it => it.ex.day === d && match(it.ex));
+      if (!list.length) return `<span class="vc"></span>`;
+      return `<span class="vc vlist" style="--c:${color}">${list.map(it => {
+        const dl = id ? id[it.ex.id] : null;
+        const st = o.withDone ? (it.x[0] >= it.x[1] ? ' full' : it.x[0] ? ' part' : '') : '';
+        return `<span class="vi${st}"><span class="vn">${esc(it.ex.name)}</span><b class="num">${it.p.repsText}×${it.p.setsText}</b>${o.withDone ? `<small>${it.x[0]}/${it.x[1]} 組</small>` : id ? `<small>減 ${dl ? `${dl.p.repsText}×${dl.p.setsText}` : '取消'}</small>` : ''}</span>`;
+      }).join('')}</span>`;
+    };
     const cellHTML = (d, match, color) => {
       const x = sumFor(ia, d, match), xd = sumFor(id, d, match);
       if (!x[1] && !(xd && xd[1])) return `<span class="vc"></span>`;
@@ -1409,10 +1429,10 @@ function renderVolCard(o){
     h += `<div class="vgrid"><span></span>${[1,2,3,4].map(d => `<span class="h">D${d}</span>`).join('')}`;
     rowsDef.forEach((r, i) => {
       if (i === 3) h += `<span class="vsep">輔助</span>`;
-      h += `<span class="rl"><i style="background:${r.color}"></i>${r.label}</span>${[1,2,3,4].map(d => cellHTML(d, r.match, r.color)).join('')}`;
+      h += `<span class="rl"><i style="background:${r.color}"></i>${r.label}</span>${[1,2,3,4].map(d => itemsHTML(d, r.match, r.color)).join('')}`;
     });
     h += `<span class="rl tot">合計</span>${[1,2,3,4].map(d => cellHTML(d, () => true, 'var(--ink)')).join('')}</div>
-      <p class="small muted" style="margin:8px 0 0">${o.withDone ? '格子內為已完成 / 計畫組數；綠色＝做完，橘色＝做了一部分。' : `格子內為該天的組數${id ? '，小字為減量週' : ''}。空白＝這天沒有練。`}</p>`;
+      <p class="small muted" style="margin:8px 0 0">格子內為動作名稱與「次數×組數」${o.withDone ? '，小字為已完成 / 計畫組數；綠色＝做完，橘色＝做了一部分' : id ? '，小字為減量週' : ''}。合計列為當天總組數。空白＝這天沒有練。</p>`;
   }
   return h + `</div>`;
 }
@@ -1935,7 +1955,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v17';
+const BUILD = 'v18';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
