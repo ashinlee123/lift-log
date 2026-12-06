@@ -503,6 +503,13 @@ details.cue + details.cue{padding-top:0}
 .hex[data-cat="squat"]{--c:var(--squat)} .hex[data-cat="bench"]{--c:var(--bench)} .hex[data-cat="dead"]{--c:var(--dead)} .hex[data-cat="acc"]{--c:var(--acc)}
 .hex .lastlist{margin:4px 0 6px}
 .hnote{margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:var(--surface-2);font-size:14px;white-space:pre-wrap}
+.nc-btn{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.nc-list{display:grid}
+.nc-row{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.nc-row:first-child{border-top:0}
+.nc-name b{display:block;font-size:14px}
+.nc-name small{display:block;font-size:11px;color:var(--muted)}
+.seg.pcyc{margin:6px 0 2px;flex-wrap:wrap}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -604,7 +611,7 @@ function defaultProgram(){
     cycle:{accum:3, deload:1, waves:2, shift:1},
     days:{1:{title:'下肢與上肢容量日',en:'Volume Day'},2:{title:'硬舉強度日',en:'Deadlift & Strict Press'},3:{title:'上肢強度日',en:'Bench Intensity & Back'},4:{title:'技術與弱點強化日',en:'Squat Pause & Bench Lockout'}},
     base:{squat:{w:100,r:5,rpe:7.5},bench:{w:82.5,r:1,rpe:10},dead:{w:180,r:1,rpe:9}},
-    sheetId:SHEET_DEF, schema:3,
+    sheetId:SHEET_DEF, schema:3, cycleNo:1, archive:{},
     exercises:DEF_EX.map(a => { const o = Object.fromEntries(EX_KEYS.map((k,i) => [k, a[i]])); o.bar = !!o.bar; o.part = PART_DEF[o.id] || partOf(o); return o; })
   };
 }
@@ -615,7 +622,7 @@ function normalizeProgram(p){
     cycle:Object.assign({}, d.cycle, p.cycle),
     days:Object.assign({}, d.days, p.days),
     base:Object.assign({}, d.base, p.base),
-    sheetId:p.sheetId ?? SHEET_DEF, schema:3,
+    sheetId:p.sheetId ?? SHEET_DEF, schema:3, cycleNo:p.cycleNo || 1, archive:p.archive || {},
     exercises:p.exercises.filter(e => e && e.id).map(e => {
       const o = Object.assign({}, BLANK_EX, e);
       if (!p.schema){ if (o.id === 'ohp' && o.cat === 'bench') o.cat = 'acc'; if (!e.part) o.part = PART_DEF[o.id] || 'back'; }
@@ -687,13 +694,27 @@ rebuild();
 const openEx = new Set();
 let resetArm = false, delArm = null;
 let cns = lsGet(LS_CNS, {});
-const key = (w, d) => `w${w}d${d}`;
+const curCycle = () => prog.cycleNo || 1;
+const cycOf = s => (s && s.cycle) || 1;
+const key = (w, d, c = curCycle()) => c > 1 ? `c${c}w${w}d${d}` : `w${w}d${d}`;
+// the cycle the lifter is training in now, even while a past cycle's menu is swapped in for display
+let progLive = null;
+const liveCycle = () => (progLive || prog).cycleNo || 1;
+// run fn with a finished cycle's menu in place (weeks, exercises, targets), then put the live menu back
+function withCycle(c, fn){
+  if (!c || c === curCycle() || !prog.archive || !prog.archive[c]) return fn();
+  const saved = prog, wk = ui.week, wasLive = progLive;
+  progLive = progLive || saved;
+  prog = normalizeProgram(Object.assign({}, saved.archive[c], {cycleNo:c, archive:saved.archive}));
+  rebuild();
+  try { return fn(); } finally { prog = saved; progLive = wasLive; rebuild(); ui.week = wk; }
+}
 const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); };
 
 function getSession(w, d){ return sessions[key(w,d)] || null; }
 function ensureSession(w, d){
   const k = key(w, d);
-  if (!sessions[k]) sessions[k] = {week:w, day:d, date:null, done:false, note:'', sets:{}};
+  if (!sessions[k]) sessions[k] = {cycle:curCycle(), week:w, day:d, date:null, done:false, note:'', sets:{}};
   return sessions[k];
 }
 function setRow(s, exId, i){
@@ -813,16 +834,17 @@ function lastTimeHTML(ex){
     if (k === cur) continue;
     const s = sessions[k], arr = s?.sets?.[ex.id];
     if (!arr || !arr.some(r => r.ok)) continue;
-    const rank = [s.date || '', s.week || 0, s.day || 0];
-    if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && (rank[1] * 10 + rank[2]) > (best.rank[1] * 10 + best.rank[2]))) best = {s, arr, rank};
+    const rank = (s.date || '') + String(cycOf(s)).padStart(3, '0') + String((s.week || 0) * 10 + (s.day || 0)).padStart(4, '0');
+    if (!best || rank > best.rank) best = {s, arr, rank};
   }
   if (!best) return `<p class="muted">還沒有這個動作的紀錄。</p>`;
-  const p = rx(ex, best.s.week), when = `${best.s.date ? best.s.date.slice(5).replace('-', '/') + ' · ' : ''}W${best.s.week} D${best.s.day}`;
-  const lines = best.arr.map((r, i) => {
+  const bc = cycOf(best.s);
+  const when = `${best.s.date ? best.s.date.slice(5).replace('-', '/') + ' · ' : ''}${bc !== curCycle() ? `週期 ${bc} · ` : ''}W${best.s.week} D${best.s.day}`;
+  const lines = withCycle(bc, () => { const p = rx(EXBY[ex.id] || ex, best.s.week); return best.arr.map((r, i) => {
     if (!r.ok) return '';
     const w = firstNum(r.w) ?? p.w, reps = firstNum(r.r) ?? p.reps, n = setsIn(r, p, i), rpe = firstNum(r.rpe);
     return `<li><b class="num">${w != null ? fmt(w) + ' kg' : '—'}</b><span>× ${reps ?? '—'} 下 × ${n} 組</span>${rpe != null ? `<span class="muted">@${fmt(rpe)}</span>` : ''}</li>`;
-  }).join('');
+  }).join(''); });
   return `<p class="muted small" style="margin:4px 0 2px">${when}</p><ul class="lastlist">${lines}</ul>`;
 }
 function entryAt(s, exId, i){
@@ -869,7 +891,7 @@ function renderHeader(){
 function renderLog(){
   const w = ui.week, d = ui.day, wk = WEEKS[w-1], s = getSession(w, d), c = dayCounts(w, d);
   let h = `<div class="dayhead">
-    <span class="eyebrow">第 ${w} 週 · ${wk.label} · Day ${d}</span>
+    <span class="eyebrow">${curCycle() > 1 ? `週期 ${curCycle()} · ` : ''}第 ${w} 週 · ${wk.label} · Day ${d}</span>
     <h2>${DAYS[d].title}</h2>
     <span class="sub">${DAYS[d].en}</span>
     <div class="meter"><div class="bar"><span style="width:${c.total ? Math.round(c.done/c.total*100) : 0}%"></span></div><span class="num">${c.done} / ${c.total} 組</span></div>
@@ -922,7 +944,7 @@ function weekBest(){
   // best e1RM per lift per week from completed sets
   const res = {squat:Array(TOTAL_WEEKS).fill(null), bench:Array(TOTAL_WEEKS).fill(null), dead:Array(TOTAL_WEEKS).fill(null)};
   for (const k in sessions){
-    const s = sessions[k]; if (!s || !s.sets || s.week > TOTAL_WEEKS) continue;
+    const s = sessions[k]; if (!s || !s.sets || s.week > TOTAL_WEEKS || cycOf(s) !== curCycle()) continue;
     for (const lift in E1_LIFTS){
       for (const id of E1_LIFTS[lift]){
         const ex = EXBY[id], p = rx(ex, s.week);
@@ -1054,7 +1076,7 @@ function renderLiftTables(){
 function weekMondays(){
   const monday = iso => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
   const known = {};
-  for (const k in sessions){ const s = sessions[k]; if (!s || !s.date || !s.week) continue; const m = monday(s.date); if (!known[s.week] || m < known[s.week]) known[s.week] = m; }
+  for (const k in sessions){ const s = sessions[k]; if (!s || !s.date || !s.week || cycOf(s) !== curCycle()) continue; const m = monday(s.date); if (!known[s.week] || m < known[s.week]) known[s.week] = m; }
   const ks = Object.keys(known).map(Number).sort((a, b) => a - b);
   let base;
   if (ks.length){ base = new Date(known[ks[0]]); base.setDate(base.getDate() - (ks[0] - 1) * 7); }
@@ -1067,16 +1089,22 @@ function weekMondays(){
   return out;
 }
 function renderProg(){
+  const c = ui.pc && ui.pc <= curCycle() ? ui.pc : curCycle();
+  return withCycle(c, renderProgCycle);
+}
+function renderProgCycle(){
   let doneDays = 0, setsDone = 0, tonnage = 0;
   for (let w = 1; w <= TOTAL_WEEKS; w++) for (let d = 1; d <= 4; d++) if (dayCounts(w,d).finished) doneDays++;
   for (const k in sessions){
     const s = sessions[k];
+    if (cycOf(s) !== curCycle()) continue;
     for (const id in (s.sets || {})){
       const ex = EXBY[id]; if (!ex) continue; const p = rx(ex, s.week);
       s.sets[id].forEach((r, i) => { if (!r.ok) return; const n = setsIn(r, p, i); setsDone += n; const w = firstNum(r.w) ?? p.w, reps = firstNum(r.r) ?? p.reps; if (w && reps) tonnage += w * reps * n; });
     }
   }
-  let h = `<div class="dayhead"><span class="eyebrow">${TOTAL_WEEKS} 週週期進度</span><div class="titlerow"><h2>訓練進度</h2>
+  let h = `<div class="dayhead"><span class="eyebrow">${liveCycle() > 1 ? `週期 ${curCycle()} · ` : ''}${TOTAL_WEEKS} 週週期進度</span>
+    ${liveCycle() > 1 ? `<div class="seg pcyc" role="group" aria-label="選擇週期">${Array.from({length:liveCycle()}, (_, i) => i + 1).map(n => `<button type="button" data-pcycle="${n}" aria-pressed="${n === curCycle()}">週期 ${n}</button>`).join('')}</div>` : ''}<div class="titlerow"><h2>訓練進度</h2>
     <div class="seg" role="group" aria-label="時間範圍">${[['week','週'],['month','月'],['year','年']].map(([k,t]) => `<button type="button" data-ltview="${k}" aria-pressed="${(['week','month','year'].includes(ui.ltView) ? ui.ltView : 'week') === k}">${t}</button>`).join('')}</div></div>
     <div class="ltbar">${(['week','month','year'].includes(ui.ltView) ? ui.ltView : 'week') === 'week' ? `<div class="seg" role="group" aria-label="欄位顯示"><button type="button" data-ltlabel="week" aria-pressed="${ui.ltLabel !== 'date'}">週數</button><button type="button" data-ltlabel="date" aria-pressed="${ui.ltLabel === 'date'}">日期</button></div>` : '<span></span>'}
     ${WEEKS.some(w => w.deload) ? `<button type="button" class="lt-dl" data-dltoggle aria-pressed="${!!ui.showDeload}">${ui.showDeload ? '隱藏減量週' : '顯示減量週'}</button>` : ''}</div></div>
@@ -1113,7 +1141,7 @@ function renderProg(){
   }
   h += `</div>`;
 
-  const list = Object.values(sessions).filter(s => DAYS[s.day] && Object.values(s.sets || {}).some(a => a.some(r => r.ok)) || s.done)
+  const list = Object.values(sessions).filter(s => cycOf(s) === curCycle() && (DAYS[s.day] && Object.values(s.sets || {}).some(a => a.some(r => r.ok)) || s.done))
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.week*10+b.day) - (a.week*10+a.day));
   h += `<div class="card"><h3>訓練紀錄</h3>`;
   if (!list.length) h += `<p class="empty">還沒有紀錄。在「訓練」頁勾選完成的組，紀錄就會出現在這裡。</p>`;
@@ -1535,9 +1563,9 @@ function renderSheetCard(){
 }
 function sheetRows(){
   const list = Object.values(sessions).filter(s => s && s.sets).sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.week*10+a.day) - (b.week*10+b.day));
-  const sets = [['日期','週','Day','訓練日','動作','類別','部位','標籤','組','重量(kg)','次數','RPE','目標重量','目標次數','目標RPE','估算1RM']];
-  const days = [['日期','週','Day','訓練日','週期階段','完成組數','計畫組數','已完成','筆記']];
-  for (const s of list){
+  const sets = [['日期','週期','週','Day','訓練日','動作','類別','部位','標籤','組','重量(kg)','次數','RPE','目標重量','目標次數','目標RPE','估算1RM']];
+  const days = [['日期','週期','週','Day','訓練日','週期階段','完成組數','計畫組數','已完成','筆記']];
+  for (const s of list) withCycle(cycOf(s), () => {
     let any = false;
     for (const id in s.sets){
       const ex = EXBY[id], p = ex ? rx(ex, s.week) : {};
@@ -1547,13 +1575,13 @@ function sheetRows(){
         const n = ex ? setsIn(r, p, i) : 1;
         const w = firstNum(r.w) ?? p.w ?? '', reps = firstNum(r.r) ?? p.reps ?? '', rpe = firstNum(r.rpe);
         const est = w !== '' && reps !== '' ? Math.round(e1rm(w, reps, Math.min(10, rpe ?? firstNum(p.rpe) ?? 10)) * 10) / 10 : '';
-        for (let k = 0; k < n; k++) sets.push([s.date || '', s.week, s.day, DAYS[s.day]?.title || '', ex ? ex.name : '（已刪除的動作）', ex ? CATS[ex.cat] : '', ex ? PARTS[partOf(ex)] : '',
+        for (let k = 0; k < n; k++) sets.push([s.date || '', cycOf(s), s.week, s.day, DAYS[s.day]?.title || '', ex ? ex.name : '（已刪除的動作）', ex ? CATS[ex.cat] : '', ex ? PARTS[partOf(ex)] : '',
           TAGS[tagOf(reps === '' ? null : reps)], ++setNo, w, reps, rpe ?? '', p.w ?? '', p.reps ?? '', p.rpe ? +p.rpe : '', est]);
       });
     }
     if (any || s.done){ const c = dayCounts(s.week, s.day);
-      days.push([s.date || '', s.week, s.day, DAYS[s.day]?.title || '', WEEKS[s.week-1]?.label || '', c.done, c.total, s.done ? '是' : '否', s.note || '']); }
-  }
+      days.push([s.date || '', cycOf(s), s.week, s.day, DAYS[s.day]?.title || '', WEEKS[s.week-1]?.label || '', c.done, c.total, s.done ? '是' : '否', s.note || '']); }
+  });
   return {sets, days};
 }
 // full backup (records + menu) as text chunks, so the offline app can restore from the sheet
@@ -1626,6 +1654,7 @@ function renderMenu(){
     <span class="sub">修改後，訓練頁每週的目標重量、組數、次數與 RPE 會立刻依新菜單計算。已打勾記錄的實際數字不會被改動。</span></div>
   ${renderVolume(ui.week, true)}`
   h += `
+  ${renderNewCycle()}
   <div class="card"><h3>週期設定</h3>
     <div class="fgrid">
       <label class="f"><span>累積期週數</span>${sel('data-cy="accum"', range(1,8), C.accum, v => `${v} 週`)}</label>
@@ -1735,7 +1764,42 @@ function renderDeloadBulk(){
       <button type="button" class="btn sm" data-dlapply style="background:var(--ink);color:var(--surface);border-color:var(--ink)">套用</button></div>
   </div>`;
 }
+function cyclePeak(id, c){
+  let top = null;
+  for (const k in sessions){ const s = sessions[k]; if (cycOf(s) !== c) continue;
+    for (const r of s.sets?.[id] || []) if (r.ok){ const w = firstNum(r.w); if (w != null && (top == null || w > top)) top = w; } }
+  return top;
+}
+function renderNewCycle(){
+  const n = curCycle(), done = Object.values(sessions).filter(s => cycOf(s) === n && s.done).length;
+  let h = `<div class="card"><div class="lt-head"><h3>第 ${n} 個週期</h3><span class="small muted">${done} / ${TOTAL_WEEKS * 4} 天完成</span></div>
+    <p class="small muted" style="margin:0 0 10px">週期結束後開始下一個週期：所有紀錄都會保留，新週期從 W1 重新開始，起始重量由你決定。</p>`;
+  if (!ui.ncOpen) return h + `<button type="button" class="btn sm nc-btn" data-ncopen>開始第 ${n + 1} 個週期</button></div>`;
+  const list = EX.filter(e => e.start != null && e.start !== '');
+  h += `<div class="subh" style="--c:var(--ink)">第 ${n + 1} 個週期的 W1 起始重量</div><div class="nc-list">${list.map(ex => {
+    const pk = cyclePeak(ex.id, n), cur = fmt(ex.start);
+    return `<div class="nc-row"><div class="nc-name"><b>${esc(ex.name)}</b><small>本週期 W1 ${cur} kg · 實際最重 ${pk != null ? fmt(pk) + ' kg' : '—'}</small></div>
+      <label class="fld sel"><select data-ncw="${ex.id}" aria-label="${esc(ex.name)} 新起始重量">${weightOptions(ex, cur).map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
+  }).join('')}</div>
+    <p class="small muted" style="margin:8px 0 10px">每週增加、組數、次數、RPE、減量設定都沿用目前的菜單，開始後仍可在下方修改。</p>
+    <div class="row2" style="justify-content:space-between"><button type="button" class="btn sm" data-ncclose>取消</button>
+      <button type="button" class="btn sm nc-btn" data-ncgo>確認開始第 ${n + 1} 個週期</button></div></div>`;
+  return h;
+}
 function menuClick(e){
+  if (e.target.closest('[data-ncopen]')){ ui.ncOpen = true; render(); return true; }
+  if (e.target.closest('[data-ncclose]')){ ui.ncOpen = false; render(); return true; }
+  if (e.target.closest('[data-ncgo]')){
+    const n = curCycle();
+    const starts = Object.fromEntries([...document.querySelectorAll('[data-ncw]')].map(el => [el.dataset.ncw, +el.value]));
+    prog.archive = prog.archive || {};
+    prog.archive[n] = JSON.parse(JSON.stringify({cycle:prog.cycle, days:prog.days, base:prog.base, exercises:prog.exercises, sheetId:prog.sheetId, schema:prog.schema}));
+    for (const ex of prog.exercises) if (starts[ex.id] != null) ex.start = starts[ex.id];
+    prog.cycleNo = n + 1;
+    Object.assign(ui, {week:1, day:1, pc:n + 1, ncOpen:false}); saveUI();
+    touchProg(); rebuild(); render(); window.scrollTo({top:0});
+    return true;
+  }
   if (e.target.closest('[data-dlapply]')){
     let n = 0;
     for (const ex of dlTargets()){ if (!ex.dlSets) continue; ex.dlPct = +dlg.pct; ex.dlSets = dlSetsFor(ex, dlg.cut); n++; }
@@ -1745,7 +1809,7 @@ function menuClick(e){
   const t = e.target;
   if (t.closest('[data-reset]')){
     if (!resetArm){ resetArm = true; render(); return true; }
-    resetArm = false; prog = Object.assign(defaultProgram(), {updatedAt:0}); openEx.clear(); touchProg(); rebuild(); render(); return true;
+    resetArm = false; prog = Object.assign(defaultProgram(), {updatedAt:0, cycleNo:prog.cycleNo || 1, archive:prog.archive || {}, sheetId:prog.sheetId}); openEx.clear(); touchProg(); rebuild(); render(); return true;
   }
   const go = t.closest('[data-goex]');
   if (go){ const id = go.dataset.goex; openEx.add(id); render(); document.querySelector(`.mx[data-id="${id}"]`)?.scrollIntoView({block:'start'}); window.scrollBy(0, -170); return true; }
@@ -1890,10 +1954,11 @@ function renderHistDay(iso, data, today){
     <h2 class="cal-title">${d.getMonth() + 1}月${d.getDate()}日 星期${WD[d.getDay()]}</h2>`;
   const list = data[iso] || [];
   if (!list.length) h += `<div class="card"><p class="empty">這天沒有訓練紀錄。</p></div>`;
-  for (const s of list.sort((a, b) => a.week - b.week || a.day - b.day)){
+  for (const s of list.sort((a, b) => cycOf(a) - cycOf(b) || a.week - b.week || a.day - b.day)) h += withCycle(cycOf(s), () => {
+    let h = '';
     const c = dayCounts(s.week, s.day);
     const ids = [...exercisesFor(s.day).map(e => e.id), ...Object.keys(s.sets || {}).filter(id => !EXBY[id] || EXBY[id].day !== s.day)];
-    h += `<div class="card hday"><div class="hd-top"><span class="eyebrow">W${s.week} · Day ${s.day}</span>${s.done ? '<span class="chip okchip">已完成</span>' : '<span class="chip">未按完成</span>'}</div>
+    h += `<div class="card hday"><div class="hd-top"><span class="eyebrow">${liveCycle() > 1 ? `週期 ${cycOf(s)} · ` : ''}W${s.week} · Day ${s.day}</span>${s.done ? '<span class="chip okchip">已完成</span>' : '<span class="chip">未按完成</span>'}</div>
       <h3>${esc(DAYS[s.day]?.title || '')}</h3><p class="small muted" style="margin:-4px 0 8px">${c.done} / ${c.total} 組</p>`;
     for (const id of ids){
       const arr = s.sets?.[id]; if (!arr || !arr.some(r => r.ok)) continue;
@@ -1906,8 +1971,9 @@ function renderHistDay(iso, data, today){
       h += `<div class="hex" data-cat="${ex ? ex.cat : 'acc'}"><b>${esc(ex ? ex.name : '（已刪除的動作）')}</b><ul class="lastlist">${lines}</ul></div>`;
     }
     if (s.note) h += `<p class="hnote">${esc(s.note)}</p>`;
-    h += `<button type="button" class="btn sm" data-go="${s.week}-${s.day}">打開這天的訓練</button></div>`;
-  }
+    h += `${cycOf(s) === liveCycle() ? `<button type="button" class="btn sm" data-go="${s.week}-${s.day}">打開這天的訓練</button>` : ''}</div>`;
+    return h;
+  });
   return h + `<button type="button" class="cal-today" data-histtoday>今天</button>`;
 }
 function afterHistRender(){
@@ -2029,6 +2095,8 @@ view.addEventListener('click', e => {
   if (hd && ui.tab === 'hist'){ if (histSel){ histSel = hd.dataset.date; render(); } else histOpen(hd); return; }
   if (e.target.closest('[data-histback]')){ histClose(); return; }
   if (e.target.closest('[data-histtoday]')){ if (histSel){ histSel = todayISO(); render(); } else { histScroll = todayISO().slice(0, 7); render(); } return; }
+  const pcy = e.target.closest('[data-pcycle]');
+  if (pcy){ ui.pc = +pcy.dataset.pcycle; saveUI(); render(); return; }
   const vm = e.target.closest('[data-volmode]');
   if (vm){ ui.volMode = vm.dataset.volmode; saveUI(); render(); return; }
   const vp = e.target.closest('[data-volpart]');
@@ -2037,6 +2105,7 @@ view.addEventListener('click', e => {
   if (e.target.closest('[data-sync]')){ syncSheet(false); return; }
   if (e.target.closest('[data-restore]')){ if (!restoreArm){ restoreArm = true; render(); return; } restoreArm = false; restoreFromSheet(); return; }
   const go = e.target.closest('[data-go]');
+  if (go && ui.tab === 'prog' && ui.pc && ui.pc !== curCycle()) return;
   if (go){ const [w, d] = go.dataset.go.split('-').map(Number); Object.assign(ui, {week:w, day:d, tab:'log'}); saveUI(); render(); window.scrollTo({top:0}); return; }
   const wp = e.target.closest('[data-wpick]');
   if (wp){ openPicker(wp.closest('.ex').dataset.ex, +wp.closest('.srow').dataset.i, 'w'); return; }
@@ -2159,7 +2228,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v31';
+const BUILD = 'v32';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
