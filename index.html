@@ -823,7 +823,7 @@ function renderHeader(){
   if (sel) sel.scrollIntoView({inline:'nearest', block:'nearest'});
   document.querySelector('.top').hidden = false;
   document.getElementById('days').hidden = ui.tab !== 'log';
-  document.getElementById('weeks').hidden = ui.tab === 'menu';
+  document.getElementById('weeks').hidden = false;
 }
 
 function renderLog(){
@@ -1041,7 +1041,6 @@ function renderProg(){
     <div class="ltbar">${(['week','month','year'].includes(ui.ltView) ? ui.ltView : 'week') === 'week' ? `<div class="seg" role="group" aria-label="欄位顯示"><button type="button" data-ltlabel="week" aria-pressed="${ui.ltLabel !== 'date'}">週數</button><button type="button" data-ltlabel="date" aria-pressed="${ui.ltLabel === 'date'}">日期</button></div>` : '<span></span>'}
     ${WEEKS.some(w => w.deload) ? `<button type="button" class="lt-dl" data-dltoggle aria-pressed="${!!ui.showDeload}">${ui.showDeload ? '隱藏減量週' : '顯示減量週'}</button>` : ''}</div></div>
   ${renderLiftTables()}
-  ${renderVolume(ui.week, true)}
   ${renderSheetCard()}
   <div class="stats">
     <div class="stat"><div class="k">完成訓練日</div><div class="v">${doneDays}<small> / ${TOTAL_WEEKS * 4}</small></div></div>
@@ -1584,7 +1583,8 @@ function previewHTML(ex){
 function renderMenu(){
   const C = prog.cycle;
   let h = `<div class="dayhead"><span class="eyebrow">${TOTAL_WEEKS} 週 · ${EX.length} 個動作</span><h2>訓練菜單</h2>
-    <span class="sub">修改後，訓練頁每週的目標重量、組數、次數與 RPE 會立刻依新菜單計算。已打勾記錄的實際數字不會被改動。</span></div>`
+    <span class="sub">修改後，訓練頁每週的目標重量、組數、次數與 RPE 會立刻依新菜單計算。已打勾記錄的實際數字不會被改動。</span></div>
+  ${renderVolume(ui.week, true)}`
   h += `
   <div class="card"><h3>週期設定</h3>
     <div class="fgrid">
@@ -1962,7 +1962,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v27';
+const BUILD = 'v28';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
