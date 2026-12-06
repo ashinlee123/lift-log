@@ -1919,6 +1919,55 @@ function afterHistRender(){
     histScroll = null;
   }
 }
+/* opening a day folds the month down onto the tapped week, then the day unfolds from that week strip;
+   going back folds the day up into the strip, then the month unfolds from that week */
+const histReduce = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let histBusy = false;
+function bandOf(el){
+  const v = document.getElementById('view'), vr = v.getBoundingClientRect(), r = el.getBoundingClientRect();
+  return `inset(${Math.max(0, r.top - vr.top)}px 0 ${Math.max(0, vr.bottom - r.bottom)}px 0)`;
+}
+async function histFold(from, to, ms, easing){
+  const v = document.getElementById('view');
+  try { await v.animate([{clipPath:from}, {clipPath:to}], {duration:ms, easing, fill:'forwards'}).finished; } catch {}
+  v.getAnimations().forEach(a => a.cancel());
+}
+async function histOpen(cell){
+  if (histBusy) return;
+  if (histReduce()){ histSel = cell.dataset.date; render(); window.scrollTo({top:0}); return; }
+  histBusy = true;
+  // the tapped row: every cell sharing this cell's top edge
+  const rowTop = cell.getBoundingClientRect().top;
+  const row = [...cell.parentElement.children].filter(c => Math.abs(c.getBoundingClientRect().top - rowTop) < 2);
+  const band = el => bandOf(el);
+  const v = document.getElementById('view'), vr = v.getBoundingClientRect();
+  const rb = row.reduce((a, c) => { const r = c.getBoundingClientRect(); return {t:Math.min(a.t, r.top), b:Math.max(a.b, r.bottom)}; }, {t:Infinity, b:-Infinity});
+  await histFold('inset(0 0 0 0)', `inset(${rb.t - vr.top}px 0 ${vr.bottom - rb.b}px 0)`, 240, 'cubic-bezier(.4,0,.6,1)');
+  histSel = cell.dataset.date; window.scrollTo({top:0}); render();
+  const strip = document.querySelector('.cal-week');
+  if (strip) await histFold(band(strip), 'inset(0 0 0 0)', 320, 'cubic-bezier(.2,.8,.2,1)');
+  histBusy = false;
+}
+async function histClose(){
+  if (histBusy || !histSel) return;
+  const sel = histSel;
+  if (histReduce()){ histScroll = sel.slice(0, 7); histSel = null; render(); return; }
+  histBusy = true;
+  const strip = document.querySelector('.cal-week');
+  if (strip) await histFold('inset(0 0 0 0)', bandOf(strip), 240, 'cubic-bezier(.4,0,.6,1)');
+  histSel = null; render();
+  const cell = document.querySelector(`.cal-c[data-date="${sel}"]`);
+  if (cell){
+    const top = document.querySelector('.top').offsetHeight;
+    window.scrollTo({top:Math.max(0, cell.getBoundingClientRect().top + window.scrollY - top - 110)});
+    const rowTop = cell.getBoundingClientRect().top;
+    const row = [...cell.parentElement.children].filter(c => Math.abs(c.getBoundingClientRect().top - rowTop) < 2);
+    const v = document.getElementById('view'), vr = v.getBoundingClientRect();
+    const rb = row.reduce((a, c) => { const r = c.getBoundingClientRect(); return {t:Math.min(a.t, r.top), b:Math.max(a.b, r.bottom)}; }, {t:Infinity, b:-Infinity});
+    await histFold(`inset(${rb.t - vr.top}px 0 ${vr.bottom - rb.b}px 0)`, 'inset(0 0 0 0)', 320, 'cubic-bezier(.2,.8,.2,1)');
+  }
+  histBusy = false;
+}
 // swipe the week strip left / right to move a week
 let histTouchX = null;
 document.addEventListener('touchstart', e => { histTouchX = e.target.closest && e.target.closest('[data-histweek]') ? e.touches[0].clientX : null; }, {passive:true});
@@ -1961,8 +2010,8 @@ view.addEventListener('click', e => {
   const ltl = e.target.closest('[data-ltlabel]'); if (ltl){ ui.ltLabel = ltl.dataset.ltlabel; saveUI(); render(); return; }
   if (e.target.closest('[data-dltoggle]')){ ui.showDeload = !ui.showDeload; saveUI(); render(); return; }
   const hd = e.target.closest('[data-date]');
-  if (hd && ui.tab === 'hist'){ histSel = hd.dataset.date; render(); window.scrollTo({top:0}); return; }
-  if (e.target.closest('[data-histback]')){ histScroll = histSel.slice(0, 7); histSel = null; render(); return; }
+  if (hd && ui.tab === 'hist'){ if (histSel){ histSel = hd.dataset.date; render(); } else histOpen(hd); return; }
+  if (e.target.closest('[data-histback]')){ histClose(); return; }
   if (e.target.closest('[data-histtoday]')){ if (histSel){ histSel = todayISO(); render(); } else { histScroll = todayISO().slice(0, 7); render(); } return; }
   const vm = e.target.closest('[data-volmode]');
   if (vm){ ui.volMode = vm.dataset.volmode; saveUI(); render(); return; }
@@ -2094,7 +2143,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 300 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, {passive:false});
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(() => {}));
 // new-version check: the phone may resume the old page from memory, so ask the server each time the app comes back
-const BUILD = 'v29';
+const BUILD = 'v30';
 const updBar = document.getElementById('updBar');
 async function checkUpdate(){
   if (!navigator.onLine) return;
